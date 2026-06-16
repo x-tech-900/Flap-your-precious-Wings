@@ -1,0 +1,441 @@
+python -m http.server 8000
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Flap your precious wing</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #70c5ce;
+            font-family: 'Arial', sans-serif;
+            user-select: none;
+        }
+
+        /* --- Custom CSS Marquee Styling --- */
+        .marquee-container {
+            position: absolute;
+            left: 0;
+            width: 100%;
+            background: rgba(0, 0, 0, 0.8);
+            color: #f1c40f; 
+            font-size: 20px;
+            font-weight: bold;
+            letter-spacing: 2px;
+            padding: 10px 0;
+            overflow: hidden;
+            white-space: nowrap;
+            box-shadow: 0px 4px 15px rgba(0,0,0,0.3);
+            z-index: 100;
+        }
+
+        .top-marquee { top: 0; border-bottom: 3px solid #ff9f43; }
+        .bottom-marquee { bottom: 0; border-top: 3px solid #ff9f43; }
+
+        .marquee-text {
+            display: inline-block;
+            padding-left: 100%;
+            animation: marquee-scroll 15s linear infinite;
+        }
+
+        @keyframes marquee-scroll {
+            0% { transform: translate3d(0, 0, 0); }
+            100% { transform: translate3d(-100%, 0, 0); }
+        }
+
+        /* --- UI Overlay Adjustments --- */
+        #ui {
+            position: absolute;
+            top: 60px; 
+            left: 50%;
+            transform: translateX(-50%);
+            color: white;
+            font-size: 32px;
+            font-weight: bold;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+            pointer-events: none;
+            text-align: center;
+            z-index: 10;
+        }
+        #voiceStatus {
+            font-size: 16px;
+            color: #bdc3c7;
+            margin-top: 5px;
+        }
+
+        /* --- Control Buttons --- */
+        #controlsContainer {
+            position: absolute;
+            top: 60px;
+            right: 20px;
+            z-index: 150;
+            display: flex;
+            gap: 10px;
+        }
+        .ui-btn {
+            border: none;
+            color: white;
+            padding: 10px 20px;
+            font-size: 16px;
+            cursor: pointer;
+            border-radius: 5px;
+            font-weight: bold;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+            transition: background-color 0.2s;
+        }
+        #pauseBtn { background-color: #e74c3c; }
+        #pauseBtn:hover { background-color: #c0392b; }
+        
+        #downloadBtn { background-color: #3498db; }
+        #downloadBtn:hover { background-color: #2980b9; }
+
+        #gameOverScreen {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: white;
+            text-align: center;
+            background: rgba(0, 0, 0, 0.85);
+            padding: 30px;
+            border-radius: 15px;
+            display: none;
+            z-index: 200; 
+        }
+        .menu-btn {
+            background-color: #ff9f43;
+            border: none;
+            color: white;
+            padding: 15px 32px;
+            font-size: 20px;
+            margin-top: 15px;
+            cursor: pointer;
+            border-radius: 8px;
+            font-weight: bold;
+        }
+        .menu-btn:hover { background-color: #f39c12; }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+
+    <div class="marquee-container top-marquee">
+        <div class="marquee-text">⚡ By the Amazing Prof.IK ⚡ &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; ⚡ By the Amazing Prof.IK ⚡ &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; ⚡ By the Amazing Prof.IK ⚡</div>
+    </div>
+
+    <div id="ui">
+        <div>Score: <span id="scoreVal">0</span></div>
+        <div id="voiceStatus">🎙️ Say "Flap", "Jump", or "Up"! (Or Press 'P' to Pause)</div>
+    </div>
+
+    <div id="controlsContainer">
+        <button id="pauseBtn" class="ui-btn" onclick="togglePause()">Pause (P)</button>
+        <button id="downloadBtn" class="ui-btn" onclick="downloadThisGame()">Download Code</button>
+    </div>
+    
+    <div id="gameOverScreen">
+        <h1>Game Over</h1>
+        <p>Your Score: <span id="finalScore">0</span></p>
+        <button class="menu-btn" onclick="resetGame()">Play Again</button>
+    </div>
+
+    <div class="marquee-container bottom-marquee">
+        <div class="marquee-text">⚡ By the Amazing Prof.IK ⚡ &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; ⚡ By the Amazing Prof.IK ⚡ &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; ⚡ By the Amazing Prof.IK ⚡</div>
+    </div>
+
+    <script>
+        // --- Game Setup Variables ---
+        let scene, camera, renderer;
+        let bird;
+        let pillars = [];
+        let score = 0;
+        let gameOver = false;
+        let isPaused = false;
+        
+        // Physics constants
+        const gravity = -0.004; 
+        const jumpStrength = 0.11;
+        let birdVelocity = 0;
+        
+        let gameSpeed = 0.14;
+        const pillarSpawnInterval = 100; 
+        let frameCount = 0;
+
+        // Floor boundary limit
+        const floorYLimit = -4.1; 
+
+        init();
+        initVoiceControl();
+        animate();
+
+        function init() {
+            // 1. Create Scene
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x70c5ce); 
+            scene.fog = new THREE.FogExp2(0x70c5ce, 0.015);
+
+            // 2. Create Camera
+            camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(-5, 3, 8);
+            camera.lookAt(3, 0, 0);
+
+            // 3. Create Renderer
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.shadowMap.enabled = true;
+            document.body.appendChild(renderer.domElement);
+
+            // 4. Lighting
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+            scene.add(ambientLight);
+
+            const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+            dirLight.position.set(-10, 20, 10);
+            dirLight.castShadow = true;
+            scene.add(dirLight);
+
+            // 5. Create Floor
+            const floorGeo = new THREE.BoxGeometry(100, 1, 20);
+            const floorMat = new THREE.MeshLambertMaterial({ color: 0xded895 });
+            const floor = new THREE.Mesh(floorGeo, floorMat);
+            floor.position.y = -5; 
+            scene.add(floor);
+
+            // 6. Create Bird
+            const birdGeo = new THREE.SphereGeometry(0.4, 32, 32);
+            const birdMat = new THREE.MeshStandardMaterial({ color: 0xf1c40f, roughness: 0.3 }); 
+            bird = new THREE.Mesh(birdGeo, birdMat);
+            bird.position.set(0, 0, 0);
+            bird.castShadow = true;
+            scene.add(bird);
+
+            // Keyboard/Tactile Input Listeners
+            window.addEventListener('keydown', (e) => { 
+                if(e.code === 'Space') {
+                    e.preventDefault();
+                    flap(); 
+                }
+                // 'P' Key to pause/resume game mechanics
+                if(e.code === 'KeyP') {
+                    togglePause();
+                }
+            });
+            window.addEventListener('pointerdown', (e) => {
+                if(e.target.tagName !== 'BUTTON') {
+                    flap();
+                }
+            });
+            window.addEventListener('resize', onWindowResize);
+        }
+
+        // --- Voice Control Logic ---
+        function initVoiceControl() {
+            const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+            
+            if (!SpeechRecognition) {
+                document.getElementById('voiceStatus').innerText = "❌ Voice control not supported in this browser.";
+                return;
+            }
+
+            const recognition = new SpeechRecognition();
+            recognition.continuous = true;       
+            recognition.interimResults = true;   
+            recognition.lang = 'en-US';
+
+            recognition.onstart = () => {
+                document.getElementById('voiceStatus').innerText = "🎙️ Microphone active. Say 'Flap' or 'Jump'! (Or Press 'P' to Pause)";
+                document.getElementById('voiceStatus').style.color = "#2ecc71";
+            };
+
+            recognition.onerror = (event) => {
+                console.error("Speech recognition error", event.error);
+                if(event.error === 'not-allowed') {
+                    document.getElementById('voiceStatus').innerText = "❌ Mic blocked. Please allow microphone access.";
+                    document.getElementById('voiceStatus').style.color = "#e74c3c";
+                }
+            };
+
+            recognition.onend = () => {
+                if (!gameOver && !isPaused) recognition.start();
+            };
+
+            recognition.onresult = (event) => {
+                if (isPaused || gameOver) return;
+                for (let i = event.resultIndex; i < event.results.length; ++i) {
+                    const text = event.results[i][0].transcript.toLowerCase().trim();
+                    if (text.includes('flap') || text.includes('jump') || text.includes('up')) {
+                        flap();
+                    }
+                }
+            };
+
+            recognition.start();
+        }
+
+        function flap() {
+            if (gameOver || isPaused) return;
+            birdVelocity = jumpStrength;
+        }
+
+        function togglePause() {
+            if (gameOver) return;
+            isPaused = !isPaused;
+            
+            const pauseBtn = document.getElementById('pauseBtn');
+            const marquees = document.querySelectorAll('.marquee-text');
+
+            if (isPaused) {
+                pauseBtn.innerText = "Resume (P)";
+                pauseBtn.style.backgroundColor = "#2ecc71";
+                document.getElementById('voiceStatus').innerText = "⏸️ Game Paused";
+                document.getElementById('voiceStatus').style.color = "#f1c40f";
+                
+                marquees.forEach(m => m.style.animationPlayState = 'paused');
+            } else {
+                pauseBtn.innerText = "Pause (P)";
+                pauseBtn.style.backgroundColor = "#e74c3c";
+                document.getElementById('voiceStatus').innerText = "🎙️ Microphone active. Say 'Flap' or 'Jump'! (Or Press 'P' to Pause)";
+                document.getElementById('voiceStatus').style.color = "#2ecc71";
+                
+                marquees.forEach(m => m.style.animationPlayState = 'running');
+            }
+        }
+
+        // Self-Targeting Downloader Code Functionality
+        function downloadThisGame() {
+            const codeContent = document.documentElement.outerHTML;
+            const blob = new Blob([codeContent], { type: "text/html" });
+            const link = document.createElement("a");
+            link.href = URL.createObjectURL(blob);
+            link.download = "index.html";
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+        function spawnPillar() {
+            const gapHeight = 3.8; 
+            const pillarWidth = 1;
+            const pillarDepth = 1;
+            const minHeight = 2;
+            const maxHeight = 6;
+            
+            const totalHeight = 12; 
+            const centerOffset = (Math.random() * (maxHeight - minHeight)) - (maxHeight / 2);
+
+            const pillarMat = new THREE.MeshStandardMaterial({ color: 0x2ecc71, roughness: 0.5 });
+
+            // Top Pillar
+            const topGeo = new THREE.BoxGeometry(pillarWidth, totalHeight, pillarDepth);
+            const topPillar = new THREE.Mesh(topGeo, pillarMat);
+            topPillar.position.set(25, (totalHeight / 2) + (gapHeight / 2) + centerOffset, 0);
+            scene.add(topPillar);
+
+            // Bottom Pillar
+            const bottomGeo = new THREE.BoxGeometry(pillarWidth, totalHeight, pillarDepth);
+            const bottomPillar = new THREE.Mesh(bottomGeo, pillarMat);
+            bottomPillar.position.set(25, -(totalHeight / 2) - (gapHeight / 2) + centerOffset, 0);
+            scene.add(bottomPillar);
+
+            pillars.push({ top: topPillar, bottom: bottomPillar, scored: false });
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            if (!gameOver && !isPaused) {
+                birdVelocity += gravity;
+                bird.position.y += birdVelocity;
+                bird.rotation.z = birdVelocity * 5;
+
+                // --- SAFE FLOOR REALM ---
+                if (bird.position.y <= floorYLimit) {
+                    bird.position.y = floorYLimit; 
+                    birdVelocity = 0;              
+                    bird.rotation.z = 0;           
+                }
+
+                if (bird.position.y > 5.5) {
+                    triggerGameOver();
+                }
+
+                frameCount++;
+                if (frameCount % pillarSpawnInterval === 0) {
+                    spawnPillar();
+                }
+
+                for (let i = pillars.length - 1; i >= 0; i--) {
+                    let p = pillars[i];
+                    p.top.position.x -= gameSpeed;
+                    p.bottom.position.x -= gameSpeed;
+
+                    if (!p.scored && p.top.position.x < bird.position.x) {
+                        score++;
+                        document.getElementById('scoreVal').innerText = score;
+                        p.scored = true;
+                        gameSpeed += 0.003; 
+                    }
+
+                    let birdRadius = 0.4;
+                    if (Math.abs(p.top.position.x - bird.position.x) < (0.5 + birdRadius)) {
+                        if (bird.position.y + birdRadius > (p.top.position.y - 6) || 
+                            bird.position.y - birdRadius < (p.bottom.position.y + 6)) {
+                            triggerGameOver();
+                        }
+                    }
+
+                    if (p.top.position.x < -10) {
+                        scene.remove(p.top);
+                        scene.remove(p.bottom);
+                        pillars.splice(i, 1);
+                    }
+                }
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        function triggerGameOver() {
+            gameOver = true;
+            document.getElementById('finalScore').innerText = score;
+            document.getElementById('gameOverScreen').style.display = 'block';
+        }
+
+        function resetGame() {
+            pillars.forEach(p => {
+                scene.remove(p.top);
+                scene.remove(p.bottom);
+            });
+            pillars = [];
+
+            bird.position.set(0, 0, 0);
+            birdVelocity = 0;
+            score = 0;
+            gameSpeed = 0.14;
+            frameCount = 0;
+            gameOver = false;
+            isPaused = false;
+
+            const pauseBtn = document.getElementById('pauseBtn');
+            pauseBtn.innerText = "Pause (P)";
+            pauseBtn.style.backgroundColor = "#e74c3c";
+
+            document.getElementById('scoreVal').innerText = '0';
+            document.getElementById('gameOverScreen').style.display = 'none';
+            document.getElementById('voiceStatus').innerText = "🎙️ Microphone active. Say 'Flap' or 'Jump'! (Or Press 'P' to Pause)";
+            document.getElementById('voiceStatus').style.color = "#2ecc71";
+            
+            document.querySelectorAll('.marquee-text').forEach(m => m.style.animationPlayState = 'running');
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+    </script>
+</body>
+</html>
